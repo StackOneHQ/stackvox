@@ -1,0 +1,109 @@
+name: engine
+
+# The native engine in engine/: checks it, and builds an archive for each platform that
+# is then run for real. release-please.yml calls this for the archives of a release.
+
+on:
+  pull_request:
+    paths: &paths
+      - "engine/**"
+      - ".github/workflows/engine.yml"
+      # The engine has its own copy of these rules, which has to match.
+      - "stackvox/text.py"
+      - "tests/test_text.py"
+  push:
+    branches: [main]
+    paths: *paths
+  workflow_call:
+    inputs:
+      tag:
+        description: "Tag to build"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: engine checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libportaudio2
+      - run: cargo fmt --check
+        working-directory: engine
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: engine
+      - run: cargo build --locked
+        working-directory: engine
+      - run: pip install -e .
+      - name: compare text and phonemes with the Python engine
+        run: python engine/scripts/compare.py engine/target/debug/stackvox-engine
+
+  build:
+    name: engine (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, runner: windows-latest }
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          # The oldest Ubuntu there is, as a build only runs on the same glibc or newer.
+          - { target: x86_64-unknown-linux-gnu, runner: ubuntu-22.04 }
+          - { target: aarch64-unknown-linux-gnu, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    env:
+      # What ONNX Runtime needs.
+      MACOSX_DEPLOYMENT_TARGET: "13.4"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: install ALSA, and something for it to play to
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libasound2-plugins pulseaudio pulseaudio-utils
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink
+      - run: cargo test --locked --target ${{ matrix.target }}
+        working-directory: engine
+      - run: cargo build --locked --release --target ${{ matrix.target }}
+        working-directory: engine
+      - name: package
+        run: |
+          program="engine/target/${{ matrix.target }}/release/stackvox-engine"
+          [[ "$RUNNER_OS" == Windows ]] && program+=".exe"
+          python engine/scripts/package.py ${{ matrix.target }} "$program" dist
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: model
+          key: kokoro-${{ hashFiles('engine/src/models.rs') }}
+          enableCrossOsArchive: true
+      - name: run the packaged engine
+        run: python engine/scripts/smoke.py dist/stackvox-engine-*/ model ${{ runner.os == 'Linux' && '--playback' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stackvox-engine-${{ matrix.target }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
