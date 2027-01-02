@@ -1,6 +1,6 @@
 [package]
 name = "stackvox-engine"
-version = "0.16.3"
+version = "0.17.0"
 description = "stackvox as one native program, without Python"
 edition = "2024"
 license = "Apache-2.0"
