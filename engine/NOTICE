@@ -1,0 +1,45 @@
+stackvox-engine
+Copyright 2026 StackOne Technologies Ltd.
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+The release archives also include the parts below, each under its own licence.
+espeak-ng is under the GPL, so if you pass an archive on, or put it in
+something of your own, its terms apply to that copy as well.
+
+espeak-ng (text to phonemes)
+  Copyright (c) the eSpeak NG authors
+  Licensed under the GNU General Public License, version 3 or later
+  https://github.com/espeak-ng/espeak-ng
+
+  The library and espeak-ng-data are the 1.52.0 build from the espeakng-loader
+  0.2.4 package (MIT, https://github.com/thewh1teagle/espeakng-loader),
+  unchanged. It has the Sonic library built in (Apache-2.0,
+  https://github.com/waywardgeek/sonic).
+
+  The source for all three is on the same release page as this archive, in
+  stackvox-engine-<version>-espeak-ng-source.tar.gz. The source of
+  stackvox-engine is on that page too, and the Rust libraries in it are on
+  https://crates.io at the versions in engine/Cargo.lock.
+
+  The full text of the GPL is in licenses/GPL-3.0.txt.
+
+ONNX Runtime 1.23.2 (runs the model)
+  Copyright (c) Microsoft Corporation
+  Licensed under the MIT License
+  https://github.com/microsoft/onnxruntime
+
+  See licenses/onnxruntime.txt, and licenses/onnxruntime-third-party.txt for
+  what's built into it.
+
+Rust libraries
+  Compiled into stackvox-engine. They're listed with their licences in
+  licenses/rust-libraries.txt.
+
+Kokoro-82M (the voice model)
+  Copyright (c) hexgrad
+  Licensed under the Apache License, Version 2.0
+  https://huggingface.co/hexgrad/Kokoro-82M
+
+  Not in the archive. stackvox-engine downloads it when asked, as converted by
+  kokoro-onnx (MIT, https://github.com/thewh1teagle/kokoro-onnx).
