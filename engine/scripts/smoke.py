@@ -95,6 +95,8 @@ def check_speech(engine: Engine, folder: Path) -> None:
 
 
 def main() -> None:
+    # For the phonemes, which a Windows console can't always print.
+    sys.stdout.reconfigure(encoding="utf-8")
     package, models = (Path(argument).resolve() for argument in sys.argv[1:3])
     engine = Engine(package, models)
     with tempfile.TemporaryDirectory() as folder:

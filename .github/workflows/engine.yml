@@ -40,7 +40,11 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libportaudio2
+      # Importing stackvox fails without a sound server.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libportaudio2 pulseaudio
+          pulseaudio --start --exit-idle-time=-1
       - run: cargo fmt --check
         working-directory: engine
       - run: cargo clippy --locked --all-targets -- -D warnings
@@ -99,7 +103,7 @@ jobs:
           key: kokoro-${{ hashFiles('engine/src/models.rs') }}
           enableCrossOsArchive: true
       - name: run the packaged engine
-        run: python engine/scripts/smoke.py dist/stackvox-engine-*/ model ${{ runner.os == 'Linux' && '--playback' || '' }}
+        run: python engine/scripts/smoke.py dist/stackvox-engine-*/ model ${{ runner.os != 'Windows' && '--playback' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stackvox-engine-${{ matrix.target }}
