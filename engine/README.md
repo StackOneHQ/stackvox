@@ -52,7 +52,7 @@ Commands are sent as `{"command": "status"}`: `status`, `voices`, `download`, `c
 
 ## Good to know
 
-- After 10 minutes without speech it unloads the model, which takes it from roughly 440MB of memory to about 50MB. The next request loads it again and takes about a second longer. Change it with `--idle-unload <seconds>`, 0 keeps it loaded
+- After 10 minutes without speech it unloads the model, which takes it from roughly 440MB of memory to about 50MB. The next request loads it again and takes about a second longer. Change it with `--idle-unload <seconds>`, 0 keeps it loaded. On Apple silicon `ps` still shows a few hundred MB afterwards, that's memory macOS can take back when it needs it. Activity Monitor has the real figure
 - If the audio device hangs it exits with code 70, so start it again if you see that
 - Code 75 means another one is already listening on that pipe or socket. If you've just restarted it, the old one may still be closing, so try again
 - Downloads are checked against a SHA-256 before they're used. A cancelled one starts again from zero
