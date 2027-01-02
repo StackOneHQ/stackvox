@@ -20,6 +20,7 @@ mod text;
 mod watchdog;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -31,6 +32,10 @@ use serde_json::{Value, json};
 use g2p::Espeak;
 use kokoro::{Kokoro, SAMPLE_RATE};
 use watchdog::Watchdog;
+
+/// sysexits' EX_TEMPFAIL. An app that restarts right after a crash can find the old daemon
+/// still on its way out, and this tells it to try again.
+const EXIT_PIPE_IN_USE: u8 = 75;
 
 /// stackvox without Python: speaks text with Kokoro, on this machine.
 #[derive(Parser)]
@@ -164,6 +169,7 @@ impl EspeakArgs {
 
 impl EspeakPaths {
     fn load(&self) -> Result<Espeak> {
+        paths::check_vc_runtime()?;
         Espeak::load(&self.library, &self.data)
     }
 }
@@ -175,13 +181,7 @@ fn onnxruntime(library: &Path) -> Result<&'static Environment> {
         return Ok(environment);
     }
     let environment = ort::init_from(library)
-        .with_context(|| {
-            format!(
-                "could not load ONNX Runtime from {}{}",
-                library.display(),
-                paths::load_hint(library)
-            )
-        })?
+        .with_context(|| format!("could not load ONNX Runtime from {}", library.display()))?
         .with_telemetry(false)
         .build()?;
     Ok(ENVIRONMENT.get_or_init(|| environment))
@@ -353,7 +353,19 @@ fn default_pipe() -> String {
     format!("stackvox-engine-{user}")
 }
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
+    let Err(error) = run() else {
+        return ExitCode::SUCCESS;
+    };
+    log!("Error: {error:?}");
+    if error.is::<server::PipeInUse>() {
+        ExitCode::from(EXIT_PIPE_IN_USE)
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+fn run() -> Result<()> {
     let cli = Cli::parse();
     let pipe = cli.pipe.unwrap_or_else(default_pipe);
     let request = match cli.command {

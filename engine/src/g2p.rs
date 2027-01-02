@@ -61,13 +61,8 @@ impl Espeak {
         let name = CString::new(name.to_string_lossy().as_bytes())?;
         // SAFETY: the signature matches espeak-ng's speak_lib.h.
         let library = unsafe {
-            let library = Library::new(library).with_context(|| {
-                format!(
-                    "could not load espeak-ng from {}{}",
-                    library.display(),
-                    crate::paths::load_hint(library)
-                )
-            })?;
+            let library = Library::new(library)
+                .with_context(|| format!("could not load espeak-ng from {}", library.display()))?;
             let initialize =
                 library.get::<unsafe extern "C" fn(c_int, c_int, *const c_char, c_int) -> c_int>(
                     b"espeak_Initialize\0",

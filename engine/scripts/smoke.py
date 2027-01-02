@@ -56,7 +56,11 @@ def check_daemon(engine: Engine, has_playback: bool) -> None:
         text=True,
         timeout=10,
     )
-    assert second.returncode != 0, "a second daemon started on the same pipe"
+    assert second.returncode == 75, f"a second daemon on the same pipe exited with {second.returncode}"
+    if sys.platform != "win32":
+        command = [engine.program, "--pipe", "/tmp/" + "long" * 50, "status"]
+        too_long = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        assert "205 bytes" in too_long.stderr, too_long.stderr
 
     if engine.status()["model"] == "missing":
         assert "isn't downloaded" in engine.ask("say", TEXT).stdout

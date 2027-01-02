@@ -10,9 +10,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result, anyhow};
 #[cfg(unix)]
-use anyhow::{bail, ensure};
+use anyhow::ensure;
+use anyhow::{Context, Result, anyhow};
 use interprocess::local_socket::{Listener, ListenerOptions, Name, Stream, prelude::*};
 use serde_json::{Value, json};
 
@@ -20,6 +20,7 @@ use crate::kokoro;
 use crate::models::{self, Download};
 #[cfg(unix)]
 use crate::paths;
+use crate::paths::MissingVcRuntime;
 use crate::watchdog::Watchdog;
 use crate::{Engine, text, voice_lang};
 
@@ -44,7 +45,11 @@ enum Model {
     Ready,
     /// Unloaded after a quiet spell; the next request brings it back.
     Idle,
-    Failed(String),
+    Failed {
+        why: String,
+        /// For the failures an app can help with.
+        code: Option<&'static str>,
+    },
 }
 
 impl Model {
@@ -93,12 +98,22 @@ fn pipe_name(name: &str) -> Result<Name<'static>> {
 /// A name with a slash in it is a path; any other goes in the cache folder.
 #[cfg(unix)]
 fn socket_path(name: &str) -> Result<PathBuf> {
-    if name.contains('/') {
-        return Ok(name.into());
-    }
-    Ok(paths::cache_dir()?
-        .join("engine")
-        .join(format!("{name}.sock")))
+    let path = if name.contains('/') {
+        name.into()
+    } else {
+        paths::cache_dir()?
+            .join("engine")
+            .join(format!("{name}.sock"))
+    };
+    // The system's limit is about 100 bytes, and its own error doesn't name the path.
+    std::os::unix::net::SocketAddr::from_pathname(&path).with_context(|| {
+        format!(
+            "the socket's path is too long, at {} bytes: {}",
+            path.as_os_str().len(),
+            path.display()
+        )
+    })?;
+    Ok(path)
 }
 
 #[cfg(unix)]
@@ -117,7 +132,11 @@ fn listen(name: &str) -> Result<Listener> {
         .name(pipe_name(name)?)
         .security_descriptor(SecurityDescriptor::deserialize(owner_only)?)
         .create_sync()
-        .with_context(|| format!("could not listen on {name}; is another daemon running?"))
+        .map_err(|error| match error.kind() {
+            // How Windows refuses to create a pipe that exists.
+            std::io::ErrorKind::PermissionDenied => PipeInUse(name.to_owned()).into(),
+            _ => anyhow!(error).context(format!("could not listen on {name}")),
+        })
 }
 
 #[cfg(unix)]
@@ -142,7 +161,7 @@ fn listen(name: &str) -> Result<Listener> {
     match lock.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            bail!("another daemon is listening on {}", path.display())
+            return Err(PipeInUse(path.display().to_string()).into());
         }
         Err(TryLockError::Error(error)) => return Err(error).with_context(failed),
     }
@@ -284,7 +303,7 @@ impl Daemon {
             Model::Loading | Model::Ready | Model::Idle => {}
             Model::Missing => return "err: the voice model isn't downloaded".to_owned(),
             Model::Downloading(_) => return "err: the voice model is downloading".to_owned(),
-            Model::Failed(why) => return format!("err: {why}"),
+            Model::Failed { why, .. } => return format!("err: {why}"),
         }
         if state.waiting >= MAX_QUEUE {
             return "busy".to_owned();
@@ -313,7 +332,7 @@ impl Daemon {
                 Model::Loading => "loading",
                 Model::Ready => "ready",
                 Model::Idle => "idle",
-                Model::Failed(_) => "failed",
+                Model::Failed { .. } => "failed",
             },
         });
         match &state.model {
@@ -321,7 +340,10 @@ impl Daemon {
                 status["received_bytes"] = download.received_bytes().into();
                 status["total_bytes"] = download.total_bytes().into();
             }
-            Model::Failed(why) => status["error"] = why.as_str().into(),
+            Model::Failed { why, code } => {
+                status["error"] = why.as_str().into();
+                status["error_code"] = (*code).into();
+            }
             _ => {}
         }
         status
@@ -398,7 +420,10 @@ impl Daemon {
     fn fail(&self, error: &anyhow::Error) {
         let why = format!("{error:#}").replace('\n', " ");
         log!("{why}");
-        self.set_model(Model::Failed(why));
+        let code = error
+            .is::<MissingVcRuntime>()
+            .then_some(MissingVcRuntime::CODE);
+        self.set_model(Model::Failed { why, code });
     }
 
     fn set_model(&self, model: Model) {
@@ -476,6 +501,17 @@ fn voices() -> Value {
         .map(|name| json!({"name": name, "lang": voice_lang(name)}))
         .collect()
 }
+
+#[derive(Debug)]
+pub struct PipeInUse(String);
+
+impl std::fmt::Display for PipeInUse {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "another daemon is listening on {}", self.0)
+    }
+}
+
+impl std::error::Error for PipeInUse {}
 
 /// The output device took no audio for too long. Worth one replay, on whatever the
 /// default device is by then.

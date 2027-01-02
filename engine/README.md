@@ -48,12 +48,13 @@ Send one line of JSON per connection and you get one line back:
 
 Only `text` is needed. Without a `lang` it uses the voice's own language, so `ff_siwis` speaks French. `normalize` turns on the [rules for engineering text](https://github.com/StackOneHQ/stackvox/blob/main/docs/speech-normalization.md), and `"markdown": false` leaves Markdown out of them.
 
-Commands are sent as `{"command": "status"}`: `status`, `voices`, `download`, `cancel-download`, `cancel`, `ping` and `stop`. `status` and `voices` reply with JSON. If something was accepted and then couldn't be spoken, `failures` in `status` goes up and `last_error` says why. `protocol` goes up if the messages ever change in a way that would break your app.
+Commands are sent as `{"command": "status"}`: `status`, `voices`, `download`, `cancel-download`, `cancel`, `ping` and `stop`. `status` and `voices` reply with JSON. When `model` is `failed`, `error` says why, and `error_code` is `missing_vc_runtime` if it's the Visual C++ runtime that's missing, or null. If something was accepted and then couldn't be spoken, `failures` in `status` goes up and `last_error` says why. `protocol` goes up if the messages ever change in a way that would break your app.
 
 ## Good to know
 
 - After 10 minutes without speech it unloads the model, which takes it from roughly 440MB of memory to 30MB. The next request loads it again and takes about a second longer. Change it with `--idle-unload <seconds>`, 0 keeps it loaded
 - If the audio device hangs it exits with code 70, so start it again if you see that
+- Code 75 means another one is already listening on that pipe or socket. If you've just restarted it, the old one may still be closing, so try again
 - Downloads are checked against a SHA-256 before they're used. A cancelled one starts again from zero
 - There's no limit on the length of the text. Kokoro takes 510 phonemes at a time, so longer sentences are split at a comma or between words
 - espeak-ng marks foreign words in a sentence and the Python package reads those markers out. This doesn't, so a French sentence with an English word in it won't sound exactly the same
