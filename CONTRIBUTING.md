@@ -29,6 +29,8 @@ ruff format .        # auto-format
 ruff format --check . # verify formatting without changing files
 ```
 
+The native engine in `engine/` has its own checks, see [its README](./engine/README.md#working-on-it). It has a copy of the rules in `stackvox/text.py`, and CI fails if the two stop matching.
+
 The tests mock out `Stackvox` so they don't download the 340 MB model — CI runs them across Python 3.11–3.14 on Ubuntu. Please keep that property: any new test that wants to touch real synthesis should be marked and skipped by default.
 
 ## Commit and branch style
@@ -64,7 +66,7 @@ Releases are driven by [release-please](https://github.com/googleapis/release-pl
 
 1. Merge your PRs to `main` as usual, using conventional-commit messages/PR titles (`feat:`, `fix:`, `chore:`, etc.).
 2. release-please opens a rolling "release PR" against `main` containing the version bump and the new `CHANGELOG.md` entries it derived from those commits.
-3. When you're ready to cut a release, merge the release PR. release-please tags the commit (`vX.Y.Z`) and the `release-please.yml` workflow publishes the wheel and sdist to PyPI.
+3. When you're ready to cut a release, merge the release PR. release-please tags the commit (`vX.Y.Z`) and the `release-please.yml` workflow publishes the wheel and sdist to PyPI, and adds the native engine's archives and the espeak-ng source to the GitHub release.
 
 Breaking changes in pre-1.0 still bump the **minor** version (e.g. `0.2.0 → 0.3.0`) — configured via `bump-minor-pre-major` in `release-please-config.json`.
 

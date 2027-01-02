@@ -3,7 +3,8 @@ name: release-please
 # release-please watches conventional-commits on main, opens a "release PR"
 # that bumps the version + updates CHANGELOG.md. When that PR is merged,
 # release-please tags the commit and this workflow publishes to PyPI via
-# Trusted Publishing (OIDC — no API token needed on our side).
+# Trusted Publishing (OIDC — no API token needed on our side), and adds the
+# native engine's archives to the GitHub release.
 #
 # One-time setup (owner-only):
 #   - GitHub Environment: `pypi` — optional approval gate before publish.
@@ -88,3 +89,44 @@ jobs:
       - run: pip install build
       - run: python -m build
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  engine:
+    name: build the native engine
+    needs: release-please
+    if: |
+      always() && (
+        needs.release-please.outputs.released == 'true' ||
+        (github.event_name == 'workflow_dispatch' && inputs.tag != '')
+      )
+    permissions:
+      contents: read
+    uses: ./.github/workflows/engine.yml
+    with:
+      tag: ${{ inputs.tag || needs.release-please.outputs.tag }}
+
+  publish-engine:
+    name: add the native engine to the release
+    needs: [release-please, engine]
+    if: always() && needs.engine.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag || needs.release-please.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stackvox-engine-*
+          path: dist
+          merge-multiple: true
+      # All in one upload, as the archives can't go out without the source.
+      - run: |
+          engine/scripts/collect-sources.sh "dist/stackvox-engine-${TAG#v}-espeak-ng-source.tar.gz"
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release upload "$TAG" * --clobber --repo "$GITHUB_REPOSITORY"

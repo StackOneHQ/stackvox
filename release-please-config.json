@@ -7,6 +7,14 @@
             "include-v-in-tag": true,
             "include-component-in-tag": false,
             "changelog-path": "CHANGELOG.md",
+            "extra-files": [
+                { "type": "toml", "path": "engine/Cargo.toml", "jsonpath": "$.package.version" },
+                {
+                    "type": "toml",
+                    "path": "engine/Cargo.lock",
+                    "jsonpath": "$.package[?(@.name.value=='stackvox-engine')].version"
+                }
+            ],
             "changelog-sections": [
                 { "type": "feat", "section": "Features" },
                 { "type": "fix", "section": "Bug Fixes" },
