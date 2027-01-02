@@ -122,24 +122,49 @@ struct EspeakArgs {
     espeak_data: Option<PathBuf>,
 }
 
-/// Absolute, as loading espeak changes the working directory.
-fn chosen(path: &Option<PathBuf>, default: impl Fn() -> Result<PathBuf>) -> Result<PathBuf> {
-    let path = path.clone().map_or_else(default, Ok)?;
+/// Everything `Engine::load` opens.
+struct EnginePaths {
+    models: PathBuf,
+    onnxruntime: PathBuf,
+    espeak: EspeakPaths,
+}
+
+struct EspeakPaths {
+    library: PathBuf,
+    data: PathBuf,
+}
+
+/// Absolute, as loading espeak changes the working directory. So these have to be worked
+/// out before the first load, and kept for the later ones.
+fn chosen(path: Option<PathBuf>, default: impl Fn() -> Result<PathBuf>) -> Result<PathBuf> {
+    let path = path.map_or_else(default, Ok)?;
     Ok(std::path::absolute(path)?)
 }
 
 impl EngineArgs {
-    fn models(&self) -> Result<PathBuf> {
-        chosen(&self.models, paths::cache_dir)
+    fn paths(&self) -> Result<EnginePaths> {
+        Ok(EnginePaths {
+            models: chosen(self.models.clone(), paths::cache_dir)?,
+            onnxruntime: chosen(self.onnxruntime.clone(), || paths::library("onnxruntime"))?,
+            espeak: self.espeak.paths()?,
+        })
     }
 }
 
 impl EspeakArgs {
+    fn paths(&self) -> Result<EspeakPaths> {
+        Ok(EspeakPaths {
+            library: chosen(self.espeak.clone(), || paths::library("espeak-ng"))?,
+            data: chosen(self.espeak_data.clone(), || {
+                paths::beside_exe("espeak-ng-data")
+            })?,
+        })
+    }
+}
+
+impl EspeakPaths {
     fn load(&self) -> Result<Espeak> {
-        Espeak::load(
-            &chosen(&self.espeak, || paths::library("espeak-ng"))?,
-            &chosen(&self.espeak_data, || paths::beside_exe("espeak-ng-data"))?,
-        )
+        Espeak::load(&self.library, &self.data)
     }
 }
 
@@ -175,16 +200,12 @@ pub struct Engine {
 }
 
 impl Engine {
-    fn load(args: &EngineArgs) -> Result<Self> {
-        let espeak = args.espeak.load()?;
-        let environment = onnxruntime(&chosen(&args.onnxruntime, || {
-            paths::library("onnxruntime")
-        })?)?;
-        let models = args.models()?;
+    fn load(args: &EngineArgs, paths: &EnginePaths) -> Result<Self> {
+        let espeak = paths.espeak.load()?;
         let kokoro = Kokoro::load(
-            environment,
-            &models.join(models::MODEL.name),
-            &models.join(models::VOICES.name),
+            onnxruntime(&paths.onnxruntime)?,
+            &paths.models.join(models::MODEL.name),
+            &paths.models.join(models::VOICES.name),
             args.threads,
         )?;
         ensure!(
@@ -260,7 +281,7 @@ pub fn sentences(text: &str) -> Vec<&str> {
 
 fn batch(args: &EngineArgs, lines: &PathBuf, out_dir: &PathBuf, speed: f32) -> Result<()> {
     let loading = Instant::now();
-    let mut engine = Engine::load(args)?;
+    let mut engine = Engine::load(args, &args.paths()?)?;
     println!(
         "{}",
         json!({"load_ms": loading.elapsed().as_secs_f64() * 1000.0})
@@ -356,9 +377,10 @@ fn main() -> Result<()> {
             }
             let idle_after = (idle_unload > 0).then(|| Duration::from_secs(idle_unload));
             let watchdog = Watchdog::start(utterance_budget.map(Duration::from_secs));
-            let (models, voice) = (engine.models()?, engine.voice.clone());
+            let paths = engine.paths()?;
+            let (models, voice) = (paths.models.clone(), engine.voice.clone());
             return server::serve(&pipe, &models, &voice, watchdog, idle_after, move || {
-                Engine::load(&engine)
+                Engine::load(&engine, &paths)
             });
         }
         Command::Status => {
@@ -371,7 +393,7 @@ fn main() -> Result<()> {
         }
         Command::Download => json!({"command": "download"}),
         Command::CancelDownload => json!({"command": "cancel-download"}),
-        Command::Inspect { espeak } => return inspect(espeak.load()?),
+        Command::Inspect { espeak } => return inspect(espeak.paths()?.load()?),
         Command::Say {
             text,
             voice,

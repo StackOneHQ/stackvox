@@ -8,6 +8,7 @@ that speech comes out as a file.
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -97,7 +98,9 @@ def check_speech(engine: Engine, folder: Path) -> None:
 def main() -> None:
     # For the phonemes, which a Windows console can't always print.
     sys.stdout.reconfigure(encoding="utf-8")
-    package, models = (Path(argument).resolve() for argument in sys.argv[1:3])
+    package = Path(sys.argv[1]).resolve()
+    # Relative, as the engine changes folder when it loads and has to allow for that.
+    models = Path(os.path.relpath(sys.argv[2]))
     engine = Engine(package, models)
     with tempfile.TemporaryDirectory() as folder:
         check_daemon(engine, has_playback="--playback" in sys.argv)
