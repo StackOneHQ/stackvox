@@ -456,6 +456,7 @@ impl Daemon {
                 Err(RecvTimeoutError::Timeout) => {
                     if self.go_idle() {
                         engine = None;
+                        give_back_memory();
                     }
                     continue;
                 }
@@ -492,6 +493,27 @@ impl Daemon {
                 state.last_error = Some(why);
             }
         }
+    }
+}
+
+/// Allocators keep hold of what's been freed in case it's wanted again, which here is most
+/// of the model. Windows gives it back unasked.
+fn give_back_memory() {
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
+        }
+        // SAFETY: as in malloc/malloc.h, where null is every zone and 0 is all there is.
+        unsafe { malloc_zone_pressure_relief(std::ptr::null_mut(), 0) };
+    }
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        // SAFETY: as in malloc.h; 0 keeps nothing back.
+        unsafe { malloc_trim(0) };
     }
 }
 

@@ -9,6 +9,7 @@ that speech comes out as a file.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -27,8 +28,17 @@ class Engine:
         self.models = models
         self.process: subprocess.Popen | None = None
 
-    def start(self) -> None:
-        command = [self.program, "--pipe", PIPE, "serve", "--models", self.models, "--exit-with-stdin"]
+    def start(self, *options: str) -> None:
+        command = [
+            self.program,
+            "--pipe",
+            PIPE,
+            "serve",
+            "--models",
+            self.models,
+            "--exit-with-stdin",
+            *options,
+        ]
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE)
         self.wait_for(lambda: self.ask("status").returncode == 0, 10, "the daemon to answer")
 
@@ -38,6 +48,22 @@ class Engine:
 
     def status(self) -> dict:
         return json.loads(self.ask("status").stdout)
+
+    def memory_mb(self) -> int:
+        """What Activity Monitor shows on a Mac, and resident memory elsewhere."""
+        pid = str(self.process.pid)
+        if sys.platform == "darwin":
+            summary = self.measure("footprint", pid)
+            print(f"resident: {int(self.measure('ps', '-o', 'rss=', '-p', pid)) // 1000}MB")
+            size, unit = re.search(r"Footprint: ([\d.]+) (KB|MB|GB)", summary).groups()
+            return round(float(size) * {"KB": 0.001, "MB": 1, "GB": 1000}[unit])
+        if sys.platform == "win32":
+            listed = self.measure("tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh")
+            return int(re.sub(r"\D", "", listed.strip().split('","')[-1])) // 1000
+        return int(self.measure("ps", "-o", "rss=", "-p", pid)) // 1000
+
+    def measure(self, *command: str) -> str:
+        return subprocess.run(command, check=True, capture_output=True, text=True).stdout
 
     def wait_for(self, is_done, seconds: float, what: str) -> None:
         deadline = time.monotonic() + seconds
@@ -86,6 +112,22 @@ def check_daemon(engine: Engine, has_playback: bool) -> None:
     assert engine.process.wait(10) == 0, "it didn't exit along with its parent"
 
 
+def check_unload(engine: Engine) -> None:
+    engine.start("--idle-unload", "3")
+    for _ in range(3):
+        engine.wait_for(lambda: engine.status()["model"] == "ready", 60, "the model")
+        loaded = engine.memory_mb()
+        engine.wait_for(lambda: engine.status()["model"] == "idle", 20, "it to unload")
+        time.sleep(1)
+        unloaded = engine.memory_mb()
+        print(f"{loaded}MB loaded, {unloaded}MB unloaded")
+        assert unloaded < 150, f"it kept {unloaded}MB of {loaded}MB"
+        # The request needs no output device to bring the model back.
+        assert engine.ask("say", TEXT).returncode == 0
+    engine.process.stdin.close()
+    engine.process.wait(10)
+
+
 def check_speech(engine: Engine, folder: Path) -> None:
     (folder / "lines.txt").write_text(TEXT)
     command = [engine.program, "batch", "--models", engine.models, folder / "lines.txt", folder]
@@ -108,6 +150,7 @@ def main() -> None:
     engine = Engine(package, models)
     with tempfile.TemporaryDirectory() as folder:
         check_daemon(engine, has_playback="--playback" in sys.argv)
+        check_unload(engine)
         check_speech(engine, Path(folder))
     print("ok")
 
