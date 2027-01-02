@@ -44,6 +44,10 @@ pip install -e ".[dev]"
 
 Model + voice files auto-download to `~/.cache/stackvox/` on first use. Override with `STACKVOX_CACHE_DIR`.
 
+### Without Python
+
+[`stackvox-engine`](./engine/README.md) is the daemon as one native program, for Windows, macOS and Linux. Each [release](https://github.com/StackOneHQ/stackvox/releases) has an archive per platform. It's the one to use on Windows, where the Python daemon can't run, or from an app that doesn't want to bring Python along.
+
 ## CLI
 
 ```bash

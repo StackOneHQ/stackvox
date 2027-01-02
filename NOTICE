@@ -9,6 +9,9 @@ Version 2.0. A copy of the license is provided in the LICENSE file.
 Third-party components
 --------------------------------------------------------------------------------
 
+This is about the Python package. The native engine's release archives do
+bundle other software, listed in engine/NOTICE.
+
 This product relies on, but does not bundle, the following components. They
 are downloaded or installed separately at install / first-run time. Their
 original copyright notices and license terms apply; see the URLs below for
